@@ -6,6 +6,9 @@ This extension is compatible with Chromium-based browsers.
 
 ## Installation
 1. Clone the repository
+2. Obtain a Gemini API key from https://aistudio.google.com/apikey
+3. Set the environment variable `GEMINI_API_KEY` to your API key
+4. Run `cd proxy` and `node server.js`
 2. Enable developer mode for extensions through the manage extensions page
 3. Click "Load unpacked" and select the repository folder
 

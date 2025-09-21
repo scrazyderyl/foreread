@@ -1,4 +1,72 @@
 //
+// Gemini functions
+//
+async function suggestHighlights(textToAnalyze, userHighlights) {
+  try {
+    const data = {
+      systemInstruction: {
+        parts: [
+          {
+            text: "You are given two lists of text elements. The first list is the full text to be analyzed, and the second is the list of text the user has highlighted. Each item has the following properties: path (xpath to the element), text, startOffset (start index of the selected text within the element), and endOffset (end index of the selected text within the element). Your task is to analyze the user highlights from the second list and predict which highlights the user would select from the first list based on patterns like but not limited to scope, length, and level of detail. The text will be fragmented as a result of varying HTML structures, so figure out what pieces make up a sentence or paragraph based on the path. There will be overlaps between the two lists, as the user highlights are a subset of the full text. Make sure the suggestions do not overlap with the user highlights. Also, make sure the startOffset and endOffset is within bounds."
+          }
+        ]
+      },
+      contents: [
+        {
+          parts: [
+            {
+              text: JSON.stringify({ textToAnalyze, userHighlights })
+            }
+          ]
+        }
+      ],
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              path: { type: "STRING" },
+              startOffset: { type: "INTEGER" },
+              endOffset: { type: "INTEGER" }
+            }
+          }
+        }
+      }
+    };
+
+    const res = await fetch("http://localhost:3000/gemini", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    
+    const rawData = await res.json();
+    return JSON.parse(rawData.candidates[0].content.parts[0].text);
+  } catch (e) {
+    console.log(e);
+    return null;
+  }
+}
+
+async function populateSuggestions() {
+  const suggestions = await suggestHighlights(textToAnalyze, userHighlights);
+  
+  for (let suggestion of suggestions) {
+    try {
+      const element = getElementByXPath(suggestion.path);
+      const range = new Range();
+      range.selectNodeContents(element);
+      range.setStart(element, suggestion.startOffset);
+      highlightRange(range);
+    } catch (e) {
+      console.log("Failed to add highlight", suggestion, e);
+    }
+  }
+}
+
+//
 // Utility functions
 //
 // Determine what index the element is among its siblings with the same tag name
@@ -100,11 +168,44 @@ function splitRangeHelper(originalRange, newRanges, element) {
   }
 }
 
+// Calculate the total length of text
+function totalLength(items) {
+  var sum = 0;
+
+  for (let item of items) {
+    let letterCount = item.endOffset - item.startOffset;
+    sum += letterCount;
+  }
+
+  return sum;
+}
+
 function handleSelection(selection) {
   const ranges = splitRange(selection);
+  const elementsWithText = [];
 
   // Extract text
+  for (let range of ranges) {
+    let element = range.startContainer;
+    let trimmed = element.textContent.trim();
 
+    if (trimmed != "") {
+      elementsWithText.push({
+        path: generateXPath(element.parentElement),
+        text: element.textContent,
+        startOffset: range.startOffset,
+        endOffset: range.endOffset
+      });
+    }
+  }
+
+  // Add to existing highlights
+  userHighlights.push(...elementsWithText);
+
+  // Check if over threshold to generate suggestions
+  if (totalLength(userHighlights) > 300) {
+    populateSuggestions();
+  }
 
   // Highlight ranges
   for (let range of ranges) {
@@ -147,61 +248,24 @@ function walkElementTree(el) {
   return elementsWithText;
 }
 
-const excludedTags = new Set(["LI", "TD"]);
-
 function walkElementTreeHelper(elementsWithText, el) {
-  var text = "";
-
   for (let child of el.childNodes) {
     if (child.nodeType == Node.TEXT_NODE) {
-      // Text directly part of parent
-      text += child.textContent;
+      let trimmed = child.textContent.trim();
+
+      if (trimmed != "") {
+        // Text directly part of parent
+        elementsWithText.push({
+          path: generateXPath(child.parentElement),
+          text: child.textContent,
+          startOffset: 0,
+          endOffset: child.textContent.length
+        });
+      }
+
     } else if (child.nodeType == Node.ELEMENT_NODE) {
-      // Determine if child element is purely text
-      var subText = getIfText(child);
-
-      if (excludedTags.has(child.tagName) || typeof subText !== 'string') {
-        // Continue walking tree
-        walkElementTreeHelper(elementsWithText, child);
-        // Reset cumulative text for remaining child nodes
-        text = "";
-      } else {
-        // Append text
-        text += subText;
-      }
+      walkElementTreeHelper(elementsWithText, child);
     }
-  }
-
-  text = text.trim();
-
-  // Ignore if text content is blank or purely whitespace
-  if (text !== "") {
-    elementsWithText.push({
-      node: el,
-      text
-    });
-  }
-}
-
-// Returns text if element is purely text (i.e. every node in child tree contain one node, ending at a text node)
-function getIfText(el) {
-  var current = el;
-
-  while (true) {
-    if (current.childNodes.length == 0) {
-      // Empty
-      return "";
-    } else if (current.childNodes.length == 1) {
-      var child = current.childNodes[0];
-
-      if (child.nodeType == Node.TEXT_NODE) {
-        return child.textContent;
-      }
-    } else {
-      return current;
-    }
-
-    current = current.childNodes[0];
   }
 }
 
@@ -263,6 +327,7 @@ function onElementSelect() {
 
   // Find text elements within hovered element
   const textElements = walkElementTree(hovered);
+  textToAnalyze.push(...textElements);
 
   // Enable highlighting
   document.addEventListener('mouseup', handleSelectionChange);
@@ -310,4 +375,8 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
       break;
   }
 });
+
 enableElementSelection();
+
+const userHighlights = [];
+const textToAnalyze = [];
