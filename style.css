@@ -1,0 +1,17 @@
+.hidden {
+  display: none;
+}
+
+.foreread-element-selector {
+  position: fixed;
+  outline: 2px solid blue;
+  background-color: lightblue;
+  opacity: 0.5;
+  z-index: 2147483647;
+  pointer-events: none;
+}
+
+.highlight {
+  display: inline;
+  background-color: rgba(255, 255, 68, 0.5);
+}

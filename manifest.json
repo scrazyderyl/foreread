@@ -1,0 +1,29 @@
+{
+  "name": "Foreread",
+  "description": "A reading helper that tailors highlights based on what you think is important.",
+  "version": "1.0",
+  "manifest_version": 3,
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
+  "background": {
+    "service_worker": "scripts/service-worker.js"
+  },
+  "action": {
+    "default_popup": "popup/popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "scripts/content-script.js"
+      ],
+      "css": [
+        "style.css"
+      ]
+    }
+  ]
+}
